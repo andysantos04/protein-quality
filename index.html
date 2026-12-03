@@ -3,105 +3,99 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F8FA">
 <title>Protein Quality Checker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-<div class="wrap">
+<div class="app">
 
-<header>
-  <h1>Protein Quality Checker</h1>
-  <p class="sub">Scan a product and estimate its PDCAAS from the ingredient list by building a blended amino acid profile and finding the limiting amino acid.</p>
-</header>
+  <!-- Home / Scan -->
+  <main class="view active" id="view-home" data-view="home">
+    <header class="top">
+      <div class="brandmark"><span class="logo">P</span><span>Protein<b>Check</b></span></div>
+    </header>
 
-<div class="card">
-  <h2>Scan</h2>
-  <div class="scanbox" id="scanbox">
+    <form class="search" id="searchForm" role="search" autocomplete="off">
+      <span class="search-ico" data-icon="search"></span>
+      <input type="search" id="searchInput" placeholder="Search a protein bar, powder, or food..." enterkeyhint="search" aria-label="Search products">
+      <button type="button" class="search-clear" id="searchClear" aria-label="Clear search" hidden data-icon="x"></button>
+    </form>
+
+    <section id="searchResults" hidden></section>
+
+    <div id="homeFeed">
+      <section class="hero">
+        <div class="hero-glow"></div>
+        <div class="hero-ico" data-icon="scan"></div>
+        <h1>How good is your protein, really?</h1>
+        <p>Scan a barcode to score its amino acid quality from 0 to 100.</p>
+        <div class="hero-btns">
+          <button type="button" class="btn-white" id="heroScan"><span data-icon="camera"></span>Scan Barcode</button>
+          <label class="btn-ghost" for="photoInput"><span data-icon="image"></span>Upload photo</label>
+        </div>
+      </section>
+
+      <section class="group">
+        <div class="group-head">
+          <h3 class="group-title">Quick test</h3>
+          <span class="group-note">Tap to see a score sheet</span>
+        </div>
+        <div class="card list" id="quickList"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- History -->
+  <main class="view" id="view-history" data-view="history">
+    <header class="top">
+      <h1 class="title">History</h1>
+      <button type="button" class="link-btn" id="clearHistory" hidden><span data-icon="trash"></span>Clear</button>
+    </header>
+    <div id="historyList"></div>
+  </main>
+
+  <!-- Top picks -->
+  <main class="view" id="view-picks" data-view="picks">
+    <header class="top">
+      <h1 class="title">Top Picks</h1>
+    </header>
+    <p class="lede">The highest protein quality among the samples and everything you've checked.</p>
+    <div id="picksList"></div>
+  </main>
+
+  <!-- Bottom navigation -->
+  <nav class="tabbar" aria-label="Main">
+    <button type="button" class="tab" data-tab="history"><span data-icon="clock"></span>History</button>
+    <button type="button" class="fab" id="fab" aria-label="Scan"><span data-icon="scan"></span></button>
+    <button type="button" class="tab" data-tab="picks"><span data-icon="trophy"></span>Top Picks</button>
+  </nav>
+
+  <!-- Score sheet -->
+  <section class="sheet" id="sheet" aria-hidden="true" role="dialog" aria-label="Score sheet"></section>
+
+  <!-- Scanner -->
+  <section class="scanner" id="scanner" aria-hidden="true" role="dialog" aria-label="Barcode scanner">
     <video id="video" muted playsinline></video>
-    <div class="reticle"></div>
-  </div>
-  <div class="btnrow">
-    <button id="startScan">Start camera</button>
-    <label class="filebtn" for="photo">Use a photo</label>
-    <input type="file" id="photo" accept="image/*" capture="environment" hidden>
-  </div>
-  <div class="scanstatus" id="scanstatus"></div>
-  <div id="product"></div>
-</div>
-
-<div class="card">
-  <h2>Ingredients</h2>
-  <label for="ing">Ingredient list</label>
-  <textarea id="ing" placeholder="Scan fills this in, or paste it yourself"></textarea>
-  <p class="hint">Keep the order printed on the label. Ingredients are listed by descending weight, and that order is what lets the app estimate how much each protein source contributes.</p>
-  <div class="row">
-    <div>
-      <label for="pg">Protein (g per serving)</label>
-      <input type="number" id="pg" inputmode="decimal" step="0.1" min="0" placeholder="21">
+    <div class="scanner-shade"></div>
+    <div class="scanner-bar">
+      <button type="button" class="iconbtn iconbtn-dark" id="scannerClose" aria-label="Close scanner" data-icon="x"></button>
     </div>
-    <div>
-      <label for="cal">Calories per serving</label>
-      <input type="number" id="cal" inputmode="numeric" step="1" min="0" placeholder="200">
+    <div class="reticle"><span class="scanline"></span><i></i><i></i><i></i><i></i></div>
+    <div class="scanner-foot">
+      <p id="scanStatus">Point the camera at a barcode</p>
+      <div class="scanner-btns">
+        <label class="btn-ghost" for="photoInput"><span data-icon="image"></span>Upload photo</label>
+        <button type="button" class="btn-ghost" id="demoScan"><span data-icon="sparkles"></span>Demo scan</button>
+      </div>
     </div>
-  </div>
-  <div class="row-3">
-    <div>
-      <label for="dv">Protein %DV on label</label>
-      <input type="number" id="dv" inputmode="numeric" step="1" min="0" placeholder="optional">
-      <p class="hint">Optional. Lets the app back-calculate the manufacturer's own PDCAAS as a cross-check.</p>
-    </div>
-  </div>
-  <div class="examples" id="examples"></div>
-  <button class="primary" id="go">Analyze protein quality</button>
-  <div id="err"></div>
-</div>
+  </section>
 
-<div id="out">
-  <div class="card">
-    <h2>Estimated PDCAAS</h2>
-    <div class="score-head">
-      <div class="big" id="score">&mdash;</div>
-      <div class="range" id="rangeTxt"></div>
-    </div>
-    <div id="verdictWrap"></div>
-    <div class="meter"><div class="meter-band" id="band"></div><div class="meter-fill" id="fill"></div></div>
-    <div class="scale"><span>0.0</span><span>0.5</span><span>1.0</span></div>
-    <p class="note" id="note"></p>
-    <details>
-      <summary>How this number was produced</summary>
-      <p id="method"></p>
-      <p>PDCAAS is the amino acid score multiplied by true digestibility, capped at 1.0. The amino acid score is the lowest ratio when each indispensable amino acid is divided by the FAO/WHO 1985 preschool child reference pattern, the pattern US regulations specify.</p>
-      <p>The range comes from re-running the calculation with different assumptions about how much each source contributes, since labels give order but not amounts.</p>
-    </details>
-  </div>
-
-  <div class="card"><h2>What to watch</h2><div id="flags"></div></div>
-
-  <div class="card">
-    <h2>Protein sources detected</h2>
-    <table>
-      <thead><tr><th>Source</th><th class="num">Share</th><th class="num">PDCAAS</th></tr></thead>
-      <tbody id="srcRows"></tbody>
-    </table>
-    <p class="hint" id="srcHint"></p>
-  </div>
-
-  <div class="card">
-    <h2>Amino acid score by amino acid</h2>
-    <p class="hint" style="margin:-4px 0 12px">Ratio to the reference pattern. The lowest sets the score. At or above 1.00 is not limiting.</p>
-    <div class="aa-grid" id="aaGrid"></div>
-  </div>
-
-  <div class="card"><h2>Per serving</h2><div id="serv"></div></div>
-</div>
-
-<footer>
-  Amino acid profiles are representative literature values per protein source, not per-product lab data. Treat the score as a grounded estimate with its range, not a lab result.
-</footer>
-
+  <input type="file" id="photoInput" accept="image/*" hidden>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 <script type="module" src="/src/main.js"></script>
 </body>

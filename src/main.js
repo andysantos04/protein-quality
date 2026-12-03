@@ -1,151 +1,366 @@
-import { analyze } from "./scoring/index.js";
-import { lookupProduct } from "./api/index.js";
+import { lookupProduct, searchProducts } from "./api/index.js";
 import { startScanner, decodeFromFile, cameraSupported } from "./scanner.js";
-import { renderResult, showError, clearError } from "./ui/render.js";
-import { EXAMPLES } from "./examples.js";
+import { SAMPLE_PRODUCTS } from "./products.js";
+import { getHistory, addToHistory, clearHistory } from "./store.js";
+import { evaluate } from "./ui/grade.js";
+import { renderSheet } from "./ui/sheet.js";
+import { productRow, emptyState, esc } from "./ui/components.js";
+import { icon } from "./ui/icons.js";
 
-const el = (id) => document.getElementById(id);
-let scanner = null;
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
 
-/* ---------- analysis ---------- */
+/* ---------- product registry ---------- */
 
-function runAnalysis() {
-  clearError();
-  const ingredients = el("ing").value.trim();
-  if (!ingredients) return showError("Scan a product or paste an ingredient list first.");
+// Every product the UI can open, by id: samples, history and search results.
+const registry = new Map();
+const remember = (p) => { registry.set(p.id, p); return p; };
+SAMPLE_PRODUCTS.forEach(remember);
+getHistory().forEach(remember);
 
-  const result = analyze({
-    ingredients,
-    proteinG: parseFloat(el("pg").value),
-    calories: parseFloat(el("cal").value),
-    labelDv: parseFloat(el("dv").value)
-  });
+const fromOff = (p) => remember({ ...p, id: `off:${p.barcode}` });
 
-  if (!result.ok) {
-    return showError(
-      "No protein source recognized in that ingredient list. The app matches named sources " +
-      "like whey, casein, soy, pea, rice, collagen, wheat gluten, egg white, hemp, oat, almond " +
-      "and peanut. If the source is there under another name, add it to src/scoring/sources.js."
-    );
-  }
-  renderResult(result);
+/** Samples plus history, scored and ranked. Feeds Top Picks and alternatives. */
+function rankedKnown() {
+  const ids = new Set([...SAMPLE_PRODUCTS.map((p) => p.id), ...getHistory().map((p) => p.id)]);
+  return [...ids]
+    .map((id) => evaluate(registry.get(id)))
+    .filter((ev) => ev.score != null)
+    .sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name));
 }
 
-/* ---------- product lookup ---------- */
+function alternativesFor(ev) {
+  if (ev.score != null && ev.score >= 70) return [];
+  return rankedKnown()
+    .filter((alt) => alt.product.id !== ev.product.id && alt.score >= 75 && alt.score > (ev.score ?? -1))
+    .slice(0, 6);
+}
 
-async function handleBarcode(barcode, how) {
-  stopScanner();
-  setStatus(`<span class="spin"></span>Found ${barcode} via ${how}. Looking it up...`);
+/* ---------- tabs ---------- */
 
+let currentTab = "home";
+
+function showTab(name) {
+  currentTab = name;
+  $$(".view").forEach((v) => v.classList.toggle("active", v.dataset.view === name));
+  $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  $("#fab").classList.toggle("active", name === "home");
+  if (name === "history") renderHistory();
+  if (name === "picks") renderPicks();
+  window.scrollTo({ top: 0 });
+}
+
+/* ---------- screens ---------- */
+
+function renderQuickList() {
+  $("#quickList").innerHTML = SAMPLE_PRODUCTS
+    .map((p) => productRow(evaluate(p), { sub: p.blurb }))
+    .join("");
+}
+
+function renderHistory() {
+  const list = getHistory();
+  $("#clearHistory").hidden = !list.length;
+  $("#historyList").innerHTML = list.length
+    ? `<div class="card list">${list.map((p) =>
+        productRow(evaluate(registry.get(p.id) || remember(p)), { sub: `${p.brand || "Unknown brand"} · ${timeAgo(p.viewedAt)}` })
+      ).join("")}</div>`
+    : emptyState("clock", "No products yet", "Products you scan, search or open show up here so you can compare them later.");
+}
+
+function renderPicks() {
+  const ranked = rankedKnown().slice(0, 10);
+  $("#picksList").innerHTML = `<div class="card list">${ranked.map((ev, i) =>
+    productRow(ev, { rank: i + 1, sub: pickReason(ev) })
+  ).join("")}</div>`;
+}
+
+function pickReason({ result: r }) {
+  const bits = [r.isLimited ? "Incomplete" : "Complete"];
+  if (r.perServing) bits.push(`${r.perServing.leucineG.toFixed(1)} g leucine`);
+  if (r.hasCollagen) bits.push("collagen padded");
+  return bits.join(" · ");
+}
+
+/* ---------- score sheet ---------- */
+
+const sheet = $("#sheet");
+
+function openProduct(id) {
+  const product = registry.get(id);
+  if (!product) return;
+  addToHistory(product);
+  const ev = evaluate(product);
+
+  sheet.innerHTML = renderSheet(ev, alternativesFor(ev));
+  sheet.scrollTop = 0;
+  if (!sheet.classList.contains("open")) {
+    history.pushState({ sheet: true }, "");
+    sheet.classList.add("open");
+    sheet.setAttribute("aria-hidden", "false");
+    document.body.classList.add("locked");
+  }
+  animateRing();
+  if (currentTab === "history") renderHistory();
+}
+
+function closeSheet() {
+  sheet.classList.remove("open");
+  sheet.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("locked");
+  if (currentTab === "history") renderHistory();
+  if (currentTab === "picks") renderPicks();
+}
+
+function animateRing() {
+  const arc = sheet.querySelector(".ring-arc");
+  const num = sheet.querySelector("[data-count]");
+  // Two frames so the starting dashoffset is painted before it transitions.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (arc) arc.style.strokeDashoffset = arc.dataset.target;
+  }));
+  const target = Number(num?.dataset.count);
+  if (!num || !Number.isFinite(target) || num.dataset.count === "") return;
+  const start = performance.now();
+  const tick = (now) => {
+    const t = Math.min((now - start) / 900, 1);
+    num.textContent = Math.round(target * (1 - Math.pow(1 - t, 3)));
+    if (t < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+sheet.addEventListener("click", (event) => {
+  const action = event.target.closest("[data-action]");
+  if (action?.dataset.action === "close") return history.back();
+  if (action?.dataset.action === "toggle") {
+    const open = action.getAttribute("aria-expanded") !== "true";
+    action.setAttribute("aria-expanded", String(open));
+    action.parentElement.classList.toggle("open", open);
+    return;
+  }
+  const alt = event.target.closest("[data-pid]");
+  if (alt) openProduct(alt.dataset.pid);
+});
+
+window.addEventListener("popstate", () => {
+  if (sheet.classList.contains("open")) closeSheet();
+});
+
+/* ---------- search ---------- */
+
+let searchAbort = null;
+
+function renderLocalMatches(query) {
+  const q = query.toLowerCase();
+  const local = [...new Map([...SAMPLE_PRODUCTS, ...getHistory()].map((p) => [p.id, p])).values()]
+    .filter((p) => `${p.name} ${p.brand}`.toLowerCase().includes(q));
+  return local.length
+    ? `<div class="card list">${local.map((p) => productRow(evaluate(registry.get(p.id) || p))).join("")}</div>`
+    : "";
+}
+
+function showSearch(query, bodyHtml) {
+  const box = $("#searchResults");
+  box.hidden = false;
+  $("#homeFeed").hidden = true;
+  box.innerHTML = `
+    <div class="group-head">
+      <h3 class="group-title">Results for “${esc(query)}”</h3>
+    </div>
+    ${renderLocalMatches(query)}
+    ${bodyHtml}`;
+}
+
+function resetSearch() {
+  searchAbort?.abort();
+  $("#searchInput").value = "";
+  $("#searchClear").hidden = true;
+  $("#searchResults").hidden = true;
+  $("#searchResults").innerHTML = "";
+  $("#homeFeed").hidden = false;
+}
+
+async function runSearch(query) {
+  searchAbort?.abort();
+  searchAbort = new AbortController();
+  showSearch(query, `<div class="loading"><span class="spin"></span>Searching Open Food Facts…</div>`);
   try {
-    const product = await lookupProduct(barcode);
-    if (!product) {
-      setStatus(`Barcode ${barcode} decoded, but neither database has it. Type the ingredients in by hand below.`);
-      return;
-    }
-
-    el("product").innerHTML = `
-      <div class="product">
-        <b>${escapeHtml(product.name || "Unnamed product")}</b>
-        ${product.brand ? ` &middot; ${escapeHtml(product.brand)}` : ""}
-        <div class="meta">
-          ${barcode} &middot; from ${product.source === "usda" ? "USDA FoodData Central" : "Open Food Facts"}
-          ${product.servingSize ? ` &middot; serving ${escapeHtml(product.servingSize)}` : ""}
-          ${product.proteinG != null && !product.perServing ? " &middot; protein figure is per 100 g, not per serving" : ""}
-        </div>
-      </div>`;
-
-    if (product.ingredients) el("ing").value = product.ingredients;
-    if (product.proteinG != null) el("pg").value = round1(product.proteinG);
-    if (product.calories != null) el("cal").value = Math.round(product.calories);
-
-    if (!product.ingredients) {
-      setStatus("That product has no ingredient list in the database. Type it in from the package.");
-      return;
-    }
-    setStatus("");
-    runAnalysis();
+    const results = await searchProducts(query, { signal: searchAbort.signal });
+    const rows = results.map((p) => productRow(evaluate(fromOff(p))));
+    showSearch(query, rows.length
+      ? `<h3 class="group-title sub-title">From Open Food Facts</h3><div class="card list">${rows.join("")}</div>`
+      : emptyState("search", "Nothing found", "Try a brand name, or scan the barcode instead."));
   } catch (error) {
-    setStatus(`Lookup failed: ${escapeHtml(error.message)}. You can still type the ingredients in.`);
+    if (error.name === "AbortError") return;
+    showSearch(query, emptyState("search", "Search is unavailable", "Open Food Facts didn't respond. Check your connection, or scan the barcode instead."));
   }
 }
+
+$("#searchForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const query = $("#searchInput").value.trim();
+  $("#searchInput").blur();
+  if (query) runSearch(query);
+});
+
+$("#searchInput").addEventListener("input", (event) => {
+  const query = event.target.value.trim();
+  $("#searchClear").hidden = !query;
+  if (!query) return resetSearch();
+  searchAbort?.abort();
+  showSearch(query, `<p class="hint-line">Press search to look through Open Food Facts.</p>`);
+});
+
+$("#searchClear").addEventListener("click", resetSearch);
 
 /* ---------- scanning ---------- */
 
-async function toggleScanner() {
-  if (scanner) return stopScanner();
+const scannerEl = $("#scanner");
+let scanner = null;
+let lookingUp = false;
+
+const setScanStatus = (html) => { $("#scanStatus").innerHTML = html; };
+
+async function openScanner() {
+  scannerEl.classList.add("open");
+  scannerEl.setAttribute("aria-hidden", "false");
+  scannerEl.classList.remove("live");
+  document.body.classList.add("locked");
 
   if (!cameraSupported()) {
-    return setStatus("This browser will not open the camera. On a phone the page has to be served over HTTPS. See the README.");
+    return setScanStatus("This browser won't open the camera here. On a phone the page must be served over HTTPS. Upload a photo of the barcode instead.");
   }
-
+  setScanStatus("Starting camera…");
   try {
-    el("scanbox").classList.add("on");
-    el("startScan").textContent = "Stop camera";
-    setStatus("Point the camera at the barcode.");
     scanner = await startScanner(
-      el("video"),
-      (code, how) => handleBarcode(code, how),
+      $("#video"),
+      (code) => handleBarcode(code),
       (error) => console.warn("scanner:", error)
     );
+    if (!scannerEl.classList.contains("open")) return stopCamera();
+    scannerEl.classList.add("live");
+    setScanStatus("Point the camera at a barcode");
   } catch (error) {
-    stopScanner();
-    setStatus(`Could not start the camera: ${escapeHtml(error.message)}`);
+    setScanStatus(`Couldn't start the camera (${esc(error.message)}). Upload a photo of the barcode instead.`);
   }
 }
 
-function stopScanner() {
+function stopCamera() {
   if (scanner) { scanner.stop(); scanner = null; }
-  el("scanbox").classList.remove("on");
-  el("startScan").textContent = "Start camera";
+  scannerEl.classList.remove("live");
 }
 
-async function handlePhoto(event) {
+function closeScanner() {
+  stopCamera();
+  scannerEl.classList.remove("open");
+  scannerEl.setAttribute("aria-hidden", "true");
+  if (!sheet.classList.contains("open")) document.body.classList.remove("locked");
+}
+
+async function handleBarcode(barcode) {
+  if (lookingUp) return;
+  lookingUp = true;
+  stopCamera();
+  if (!scannerEl.classList.contains("open")) openScannerShell();
+  setScanStatus(`<span class="spin"></span>Found ${esc(barcode)}. Looking it up…`);
+  try {
+    const product = await lookupProduct(barcode);
+    closeScanner();
+    if (!product) return toast(`Barcode ${barcode} isn't in Open Food Facts yet.`);
+    openProduct(fromOff(product).id);
+  } catch (error) {
+    closeScanner();
+    toast(`Lookup failed: ${error.message}`);
+  } finally {
+    lookingUp = false;
+  }
+}
+
+function openScannerShell() {
+  scannerEl.classList.add("open");
+  scannerEl.setAttribute("aria-hidden", "false");
+  document.body.classList.add("locked");
+}
+
+$("#photoInput").addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
+  event.target.value = "";
   if (!file) return;
-  setStatus(`<span class="spin"></span>Decoding photo...`);
+  stopCamera();
+  openScannerShell();
+  setScanStatus(`<span class="spin"></span>Reading the barcode…`);
   try {
     const code = await decodeFromFile(file);
-    await handleBarcode(code, "photo");
+    await handleBarcode(code);
   } catch {
-    setStatus("Could not find a barcode in that photo. Fill more of the frame with the barcode, straight on, in even light.");
-  } finally {
-    event.target.value = "";
+    setScanStatus("Couldn't find a barcode in that photo. Fill the frame with the barcode, straight on, in even light.");
   }
-}
-
-/* ---------- wiring ---------- */
-
-function mountExamples() {
-  const container = el("examples");
-  container.innerHTML = EXAMPLES.map((ex, i) =>
-    `<button type="button" class="chip" data-i="${i}">${ex.label}<span class="tag">${ex.tag}</span></button>`
-  ).join("");
-
-  container.addEventListener("click", (event) => {
-    const chip = event.target.closest(".chip");
-    if (!chip) return;
-    const ex = EXAMPLES[Number(chip.dataset.i)];
-    el("ing").value = ex.ingredients;
-    el("pg").value = ex.proteinG ?? "";
-    el("cal").value = ex.calories ?? "";
-    el("dv").value = "";
-    el("product").innerHTML = "";
-    setStatus("");
-    runAnalysis();
-  });
-}
-
-const setStatus = (html) => { el("scanstatus").innerHTML = html; };
-const round1 = (n) => Math.round(n * 10) / 10;
-const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-el("go").addEventListener("click", runAnalysis);
-el("startScan").addEventListener("click", toggleScanner);
-el("photo").addEventListener("change", handlePhoto);
-el("ing").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) runAnalysis();
 });
-window.addEventListener("pagehide", stopScanner);
-mountExamples();
+
+// Runs the scan animation, then opens a random sample. Handy on a desktop
+// without a camera, and clearly labelled as a demo.
+$("#demoScan").addEventListener("click", () => {
+  stopCamera();
+  setScanStatus(`<span class="spin"></span>Demo scan…`);
+  scannerEl.classList.add("demo");
+  setTimeout(() => {
+    scannerEl.classList.remove("demo");
+    closeScanner();
+    const pick = SAMPLE_PRODUCTS[Math.floor(Math.random() * SAMPLE_PRODUCTS.length)];
+    openProduct(pick.id);
+  }, 1400);
+});
+
+$("#scannerClose").addEventListener("click", closeScanner);
+$("#heroScan").addEventListener("click", openScanner);
+
+/* ---------- navigation and lists ---------- */
+
+$("#fab").addEventListener("click", () => {
+  if (currentTab === "home") openScanner();
+  else showTab("home");
+});
+$$(".tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
+
+document.querySelector(".app").addEventListener("click", (event) => {
+  if (event.target.closest("#sheet")) return;
+  const row = event.target.closest(".prow[data-pid]");
+  if (row) openProduct(row.dataset.pid);
+});
+
+$("#clearHistory").addEventListener("click", () => {
+  clearHistory();
+  renderHistory();
+  toast("History cleared");
+});
+
+/* ---------- helpers ---------- */
+
+let toastTimer;
+function toast(message) {
+  const el = $("#toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3500);
+}
+
+function timeAgo(ts) {
+  const s = Math.max(0, (Date.now() - ts) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+// Fill static icon slots in the HTML.
+$$("[data-icon]").forEach((el) => { el.innerHTML = icon(el.dataset.icon); });
+
+window.addEventListener("pagehide", stopCamera);
+renderQuickList();
+showTab(location.hash === "#history" ? "history" : location.hash === "#picks" ? "picks" : "home");
+
+// Deep link to a sample's score sheet, e.g. #product=sample:collagen
+const linked = decodeURIComponent(location.hash.match(/^#product=(.+)$/)?.[1] || "");
+if (registry.has(linked)) openProduct(linked);
