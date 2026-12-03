@@ -42,3 +42,6 @@ export async function lookupProduct(barcode, { signal } = {}) {
 }
 
 const strip = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== ""));
+
+/** Free-text search. Open Food Facts only, since it needs no key. */
+export { searchProducts } from "./openfoodfacts.js";
