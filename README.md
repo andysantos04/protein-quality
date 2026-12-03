@@ -11,7 +11,7 @@ optional and only appears when a product makes a protein claim.
 
 So this app estimates PDCAAS instead of looking it up:
 
-1. Read the ingredient list, either from a barcode lookup or typed in
+1. Read the ingredient list from a barcode scan or an Open Food Facts search
 2. Match each ingredient against a table of known protein sources
 3. Weight each source by its position in the list, since ingredients are listed
    by descending weight
@@ -50,7 +50,7 @@ a self-signed certificate.
 2. Note the Network address it prints, for example `https://192.168.1.40:5173`
 3. Open that on your phone, on the same wifi
 4. Accept the certificate warning, it is your own machine
-5. Tap Start camera
+5. Tap Scan Barcode, or the green scan button in the tab bar
 
 If your phone refuses the certificate, use a tunnel instead. Install
 `cloudflared`, then with the dev server running:
@@ -82,14 +82,27 @@ src/scoring/     the engine, no DOM and no network, independently testable
   sources.js     amino acid profiles per protein source
   parse.js       ingredient text to protein sources, in label order
   score.js       blending, PDCAAS, flags, per-serving figures
-src/api/         Open Food Facts, USDA, and the fallback chain
+src/api/         Open Food Facts (barcode + search), USDA, and the fallback chain
 src/scanner.js   camera scanning, BarcodeDetector with a ZXing fallback
+src/products.js  the quick-test sample products (data only, never scores)
+src/store.js     scan history in localStorage (product data only, never scores)
 src/ui/          rendering only
+  grade.js       0-100 score (PDCAAS x 100), colour bands, breakdown rows
+  sheet.js       the score sheet
+src/main.js      tabs, search, scanner overlay, wiring
 test/            literature checks on the scoring engine
 ```
 
 The scoring engine imports nothing from the DOM or the network, so it can be
 tested on its own and later reused in a native app or on a server.
+
+## The score
+
+The 0-100 Protein Quality Score is PDCAAS x 100, so it always traces back to
+the engine. Bands: 75+ excellent, 50-74 good, 25-49 mediocre, under 25 poor.
+The pale arc on the score ring is the range across blend assumptions. Leucine,
+protein density and collagen padding are shown as separate rows, not folded
+into the number.
 
 ## Known limits
 
