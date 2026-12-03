@@ -10,5 +10,12 @@
     "preview": "vite preview --host",
     "test": "node --test test/*.test.js",
     "test:watch": "node --test --watch test/*.test.js"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "vite": "^8.4.1"
+  },
+  "dependencies": {
+    "@zxing/browser": "^0.2.1"
   }
 }
