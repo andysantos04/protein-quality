@@ -21,9 +21,12 @@ export async function lookupBarcode(barcode, { signal } = {}) {
  * Free-text product search. Uses the newer search service, which is faster and
  * more reliable than the legacy cgi/search.pl endpoint.
  */
-export async function searchProducts(query, { signal, pageSize = 12 } = {}) {
-  const url = `${SEARCH}?q=${encodeURIComponent(query)}&page_size=${pageSize}&fields=${FIELDS}`;
-  const response = await fetch(url, { signal });
+export async function searchProducts(query, { signal, pageSize = 12, sortBy, headers } = {}) {
+  const url = `${SEARCH}?q=${encodeURIComponent(query)}&page_size=${pageSize}&fields=${FIELDS}` +
+    (sortBy ? `&sort_by=${encodeURIComponent(sortBy)}` : "");
+  // headers is for Node scripts, which should identify themselves with a
+  // User-Agent as Open Food Facts asks. Browsers set their own.
+  const response = await fetch(url, { signal, headers });
   if (!response.ok) throw new Error(`Open Food Facts search returned ${response.status}`);
   const body = await response.json();
   return (body.hits || [])
@@ -37,8 +40,9 @@ function toProduct(p, barcode) {
     source: "openfoodfacts",
     barcode: p.code || barcode,
     name: p.product_name || "",
-    // The search service returns brands as an array, the product API as a string.
-    brand: Array.isArray(p.brands) ? p.brands.join(", ") : p.brands || "",
+    // The search service returns brands as an array of tags like "xx:Orgain",
+    // the product API as a plain string.
+    brand: (Array.isArray(p.brands) ? p.brands.join(", ") : p.brands || "").replace(/(^|, )[a-z]{2}:/g, "$1"),
     ingredients: p.ingredients_text || "",
     servingSize: p.serving_size || "",
     image: p.image_front_small_url || null,
