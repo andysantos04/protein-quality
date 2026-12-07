@@ -2,7 +2,8 @@ import { lookupProduct, searchProducts } from "./api/index.js";
 import { startScanner, decodeFromFile, cameraSupported } from "./scanner.js";
 import { SAMPLE_PRODUCTS } from "./products.js";
 import { getHistory, addToHistory, clearHistory } from "./store.js";
-import { evaluate } from "./ui/grade.js";
+import { evaluate, densityOf } from "./ui/grade.js";
+import { renderLearn } from "./ui/learn.js";
 import { renderSheet } from "./ui/sheet.js";
 import { productRow, emptyState, esc } from "./ui/components.js";
 import { icon } from "./ui/icons.js";
@@ -26,7 +27,9 @@ function rankedKnown() {
   return [...ids]
     .map((id) => evaluate(registry.get(id)))
     .filter((ev) => ev.score != null)
-    .sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name));
+    .sort((a, b) => b.score - a.score
+      || (densityOf(b.product)?.pct ?? 0) - (densityOf(a.product)?.pct ?? 0)
+      || a.product.name.localeCompare(b.product.name));
 }
 
 function alternativesFor(ev) {
@@ -44,9 +47,9 @@ function showTab(name) {
   currentTab = name;
   $$(".view").forEach((v) => v.classList.toggle("active", v.dataset.view === name));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
-  $("#fab").classList.toggle("active", name === "home");
   if (name === "history") renderHistory();
   if (name === "picks") renderPicks();
+  if (name === "learn" && !$("#learnList").innerHTML) $("#learnList").innerHTML = renderLearn();
   window.scrollTo({ top: 0 });
 }
 
@@ -113,26 +116,52 @@ function closeSheet() {
 }
 
 function animateRing() {
-  const arc = sheet.querySelector(".ring-arc");
-  const num = sheet.querySelector("[data-count]");
+  const arcs = [...sheet.querySelectorAll(".ring-arc")];
   // Two frames so the starting dashoffset is painted before it transitions.
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (arc) arc.style.strokeDashoffset = arc.dataset.target;
+    arcs.forEach((arc) => { arc.style.strokeDashoffset = arc.dataset.target; });
   }));
-  const target = Number(num?.dataset.count);
-  if (!num || !Number.isFinite(target) || num.dataset.count === "") return;
-  const start = performance.now();
-  const tick = (now) => {
-    const t = Math.min((now - start) / 900, 1);
-    num.textContent = Math.round(target * (1 - Math.pow(1 - t, 3)));
-    if (t < 1) requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
+  for (const num of sheet.querySelectorAll("[data-count]")) {
+    const target = Number(num.dataset.count);
+    if (num.dataset.count === "" || !Number.isFinite(target)) continue;
+    const start = performance.now();
+    const tick = (now) => {
+      const t = Math.min((now - start) / 900, 1);
+      num.textContent = Math.round(target * (1 - Math.pow(1 - t, 3)));
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+}
+
+/** Switch the score sheet's section tabs, keeping the tab bar in view. */
+function showSheetTab(name) {
+  sheet.querySelectorAll(".seg-btn").forEach((b) => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", String(on));
+  });
+  sheet.querySelectorAll(".panel").forEach((p) => { p.hidden = p.dataset.panel !== name; });
+  const seg = sheet.querySelector(".seg");
+  const barHeight = sheet.querySelector(".sheet-bar").offsetHeight;
+  if (seg && sheet.scrollTop > seg.offsetTop - barHeight) sheet.scrollTop = seg.offsetTop - barHeight;
+}
+
+/** Close the sheet and open one Learn article. */
+function openLearn(topic) {
+  if (sheet.classList.contains("open")) history.back();
+  showTab("learn");
+  const article = document.getElementById(`learn-${topic}`);
+  if (!article) return;
+  article.open = true;
+  requestAnimationFrame(() => article.scrollIntoView({ behavior: "smooth", block: "start" }));
 }
 
 sheet.addEventListener("click", (event) => {
   const action = event.target.closest("[data-action]");
   if (action?.dataset.action === "close") return history.back();
+  if (action?.dataset.action === "tab") return showSheetTab(action.dataset.tab);
+  if (action?.dataset.action === "learn") return openLearn(action.dataset.topic);
   if (action?.dataset.action === "toggle") {
     const open = action.getAttribute("aria-expanded") !== "true";
     action.setAttribute("aria-expanded", String(open));
@@ -317,10 +346,7 @@ $("#heroScan").addEventListener("click", openScanner);
 
 /* ---------- navigation and lists ---------- */
 
-$("#fab").addEventListener("click", () => {
-  if (currentTab === "home") openScanner();
-  else showTab("home");
-});
+$("#fab").addEventListener("click", openScanner);
 $$(".tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
 
 document.querySelector(".app").addEventListener("click", (event) => {
@@ -359,8 +385,12 @@ $$("[data-icon]").forEach((el) => { el.innerHTML = icon(el.dataset.icon); });
 
 window.addEventListener("pagehide", stopCamera);
 renderQuickList();
-showTab(location.hash === "#history" ? "history" : location.hash === "#picks" ? "picks" : "home");
+showTab({ "#history": "history", "#picks": "picks", "#learn": "learn" }[location.hash] || "home");
 
-// Deep link to a sample's score sheet, e.g. #product=sample:collagen
-const linked = decodeURIComponent(location.hash.match(/^#product=(.+)$/)?.[1] || "");
-if (registry.has(linked)) openProduct(linked);
+// Deep link to a sample's score sheet, optionally on one tab, e.g.
+// #product=sample:collagen or #product=sample:collagen/protein
+const [, linked = "", linkedTab] = decodeURIComponent(location.hash).match(/^#product=([^/]+)(?:\/(\w+))?$/) || [];
+if (registry.has(linked)) {
+  openProduct(linked);
+  if (linkedTab) showSheetTab(linkedTab);
+}

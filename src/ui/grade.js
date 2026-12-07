@@ -34,12 +34,12 @@ export function evaluate(product) {
   };
 }
 
-const SHORT_AA = {
+export const SHORT_AA = {
   His: "Histidine", Ile: "Isoleucine", Leu: "Leucine", Lys: "Lysine",
   SAA: "Methionine", AAA: "Phenylalanine", Thr: "Threonine", Trp: "Tryptophan", Val: "Valine"
 };
 
-const COMPLEMENT = {
+export const COMPLEMENT = {
   Lys: "Typical of grain proteins. Adding any legume, dairy or egg protein would lift it.",
   SAA: "Typical of legumes like pea and soy. Rice, oat or another grain protein fills the gap.",
   Trp: "Common in pea and fava protein. Dairy protein is rich in tryptophan and covers it.",
@@ -133,3 +133,45 @@ export function metrics({ product, result: r }) {
 }
 
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// Protein density: share of calories that come from protein. Thresholds match
+// the Protein Density row in metrics().
+const DENSITY_LEVELS = [
+  { min: 40, label: "High", color: "#10B981", tint: "#ECFDF5", ink: "#047857" },
+  { min: 20, label: "Fair", color: "#F59E0B", tint: "#FFFBEB", ink: "#B45309" },
+  { min: 0, label: "Low", color: "#EF4444", tint: "#FEF2F2", ink: "#B91C1C" }
+];
+
+/**
+ * Protein density for a product, from its own protein and calorie figures, so
+ * it is available even when the protein quality cannot be scored.
+ * @returns {{pct: number, label: string, color: string, tint: string, ink: string} | null}
+ */
+export function densityOf(product) {
+  const { proteinG, calories } = product;
+  if (!(proteinG > 0) || !(calories > 0)) return null;
+  // 4 kcal per gram of protein; rounding on labels can push this past 100.
+  const pct = Math.min(Math.round(((proteinG * 4) / calories) * 100), 100);
+  return { pct, ...DENSITY_LEVELS.find((d) => pct >= d.min) };
+}
+
+/** One plain sentence that reads the two headline numbers together. */
+export function verdictLine(ev, density) {
+  const r = ev.result;
+  if (!r.ok) return null;
+  const weak = r.isLimited ? SHORT_AA[r.limiting].toLowerCase() : null;
+
+  let quality;
+  if (ev.score >= 75) quality = "High-quality protein";
+  else if (ev.score >= 50) quality = `Decent protein, a little short on ${weak}`;
+  else quality = `Low-quality protein, well short on ${weak}`;
+
+  const sentences = [];
+  if (!density) sentences.push(`${quality}.`);
+  else if (density.label === "High") sentences.push(`${quality}, and ${density.pct}% of its calories come from protein.`);
+  else if (density.label === "Fair") sentences.push(`${quality}, but only ${density.pct}% of its calories come from protein.`);
+  else sentences.push(`${quality}, but just ${density.pct}% of its calories come from protein; the rest is carbs and fat.`);
+
+  if (r.hasCollagen && ev.score < 75) sentences.push("Much of the protein is collagen, which does little for muscle.");
+  return sentences.join(" ");
+}

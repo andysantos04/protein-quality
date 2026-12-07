@@ -1,4 +1,5 @@
 import { icon } from "./icons.js";
+import { densityOf } from "./grade.js";
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -21,6 +22,8 @@ export function scoreBadge(ev) {
 /** A tappable product row, used on home, history, search and top picks. */
 export function productRow(ev, { rank, sub } = {}) {
   const p = ev.product;
+  const density = densityOf(p);
+  const densityNote = density ? `<span class="prow-density">· ${density.pct}% cal from protein</span>` : "";
   const medal = rank ? `<div class="rank rank-${rank <= 3 ? rank : "n"}">${rank}</div>` : "";
   return `<button type="button" class="prow" data-pid="${esc(p.id)}">
     ${medal}
@@ -28,23 +31,22 @@ export function productRow(ev, { rank, sub } = {}) {
     <div class="prow-txt">
       <div class="prow-name">${esc(p.name || "Unnamed product")}</div>
       <div class="prow-sub">${esc(sub ?? p.brand ?? "")}</div>
-      <div class="prow-label" style="color:${ev.band.ink}"><i class="dot" style="background:${ev.band.color}"></i>${ev.band.label}</div>
+      <div class="prow-label" style="color:${ev.band.ink}"><i class="dot" style="background:${ev.band.color}"></i>${ev.band.label}${densityNote}</div>
     </div>
     ${scoreBadge(ev)}
   </button>`;
 }
 
 /**
- * Circular score ring. The pale arc behind the main arc is the honest range:
- * the score under each blend assumption the engine tries.
+ * Circular gauge, 0 to 100. The pale arc behind the main arc is the honest
+ * range: the score under each blend assumption the engine tries.
  */
-export function ring(ev, size = 136) {
+export function ring({ value, color, range, suffix = "/100", size = 120 }) {
   const r = 56, c = 2 * Math.PI * r;
-  const b = ev.band;
-  const score = ev.score ?? 0;
-  const [lo, hi] = ev.range || [score, score];
+  const v = value ?? 0;
+  const [lo, hi] = range || [v, v];
   const rangeArc = hi > lo
-    ? `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${b.color}" stroke-opacity=".25" stroke-width="12"
+    ? `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${color}" stroke-opacity=".25" stroke-width="12"
          stroke-dasharray="${(c * (hi - lo)) / 100} ${c}" stroke-dashoffset="${(-c * lo) / 100}" stroke-linecap="round"/>`
     : "";
   return `<div class="ring" style="width:${size}px;height:${size}px">
@@ -52,13 +54,13 @@ export function ring(ev, size = 136) {
       <g transform="rotate(-90 70 70)">
         <circle cx="70" cy="70" r="${r}" fill="none" stroke="#EEF1F4" stroke-width="12"/>
         ${rangeArc}
-        <circle class="ring-arc" cx="70" cy="70" r="${r}" fill="none" stroke="${b.color}" stroke-width="12"
-          stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c}" data-target="${c * (1 - score / 100)}"/>
+        <circle class="ring-arc" cx="70" cy="70" r="${r}" fill="none" stroke="${color}" stroke-width="12"
+          stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c}" data-target="${c * (1 - v / 100)}"/>
       </g>
     </svg>
     <div class="ring-num">
-      <b data-count="${ev.score ?? ""}">${ev.score == null ? "?" : 0}</b>
-      <span>/100</span>
+      <b data-count="${value ?? ""}">${value == null ? "?" : 0}</b>
+      <span>${suffix}</span>
     </div>
   </div>`;
 }
