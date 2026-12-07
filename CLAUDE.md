@@ -43,5 +43,5 @@ honest part of the output.
 npm test
 ```
 
-14 tests. They cover the literature ranges, complementation, parser edge cases
+20 tests. They cover the literature ranges, complementation, parser edge cases
 such as "soy" inside "soy protein isolate", and the %DV inversion.

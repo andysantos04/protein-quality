@@ -37,7 +37,7 @@ npm test
 npm run dev
 ```
 
-`npm test` should report 14 passing. If it does not, stop there: the amino acid
+`npm test` should report 20 passing. If it does not, stop there: the amino acid
 table is wrong and every score will be wrong with it.
 
 ## Testing on your phone
