@@ -58,7 +58,7 @@ for (const query of QUERIES) {
   await sleep(500);
 }
 
-const skipped = { "no %DV on label": 0, "no ingredient list": 0, "serving not in grams": 0, [`under ${MIN_PROTEIN_G} g protein`]: 0, "no known protein source": 0 };
+const skipped = { "no %DV on label": 0, "%DV recorded as 0": 0, "no ingredient list": 0, "serving not in grams": 0, [`under ${MIN_PROTEIN_G} g protein`]: 0, "no known protein source": 0 };
 const rows = [];
 
 for (const f of foods.values()) {
@@ -67,6 +67,9 @@ for (const f of foods.values()) {
   const unit = String(f.servingSizeUnit || "").toLowerCase();
 
   if (protein?.percentDailyValue == null) { skipped["no %DV on label"]++; continue; }
+  // A 0% DV on a product with real protein is a data entry gap in USDA, not a
+  // PDCAAS of zero, so it cannot be inverted.
+  if (!(protein.percentDailyValue > 0)) { skipped["%DV recorded as 0"]++; continue; }
   if (!f.ingredients?.trim()) { skipped["no ingredient list"]++; continue; }
   if (!(unit === "g" || unit === "grm") || !(f.servingSize > 0)) { skipped["serving not in grams"]++; continue; }
 
@@ -77,6 +80,7 @@ for (const f of foods.values()) {
 
   const r = analyze({ ingredients: f.ingredients, proteinG, calories, labelDv: protein.percentDailyValue });
   if (!r.ok) { skipped["no known protein source"]++; continue; }
+  if (!r.labelCheck) continue; // defensive: analyze() found nothing to invert
 
   const label = r.labelCheck.impliedPdcaas;
   const diff = r.pdcaas - label;
