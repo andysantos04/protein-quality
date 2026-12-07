@@ -12,7 +12,9 @@ const PUBLISHED = {
   rice: [0.42, 0.62], gluten: [0.20, 0.30], collagen: [0.00, 0.00],
   hemp: [0.45, 0.66], beef: [0.88, 0.95], potato: [0.85, 1.00],
   almond: [0.35, 0.50], peanut: [0.48, 0.60], oat: [0.52, 0.68],
-  chickpea: [0.68, 0.82]
+  chickpea: [0.68, 0.82],
+  // FAO/WHO (1991): egg protein scores 1.00.
+  egg_whole: [0.95, 1.00]
 };
 const TOLERANCE = 0.035;
 
@@ -126,4 +128,50 @@ test("blend weights sum to one", () => {
   const blend = scoreBlend(hits);
   const total = blend.weights.reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(total - 1) < 1e-9);
+});
+
+// Cashew and flax have no published PDCAAS to test against. Their profiles come
+// from USDA, and the literature agrees both are lysine limited, so check that.
+test("cashew and flax are lysine limited and score below the complete proteins", () => {
+  for (const key of ["cashew", "flax"]) {
+    const { pdcaas, limiting } = scoreSingleSource(SOURCES.find((s) => s.key === key));
+    assert.equal(limiting, "Lys", `${key} should be lysine limited`);
+    assert.ok(pdcaas > 0.6 && pdcaas < 0.9, `${key}: computed ${pdcaas.toFixed(3)}`);
+  }
+});
+
+test("RXBAR-style label: egg whites count, the allergen line does not", () => {
+  const hits = findProteinSources(
+    "Dates, egg whites, almonds, blueberries, natural flavors. Contains: eggs, almonds & cashews."
+  );
+  assert.deepEqual(hits.map((h) => h.source.key), ["egg", "almond"]);
+});
+
+test("ingredients that only share a protein's name are not protein", () => {
+  for (const label of ["Water, peanut oil, salt.", "Almond milk, sugar.", "Oats, flax seed oil.", "Sunflower seed oil, salt."]) {
+    const hits = findProteinSources(label).map((h) => h.source.key);
+    assert.ok(!hits.some((k) => ["peanut", "almond", "flax", "sunflower"].includes(k)), `${label} -> ${hits}`);
+  }
+});
+
+test("a comma ends an ingredient, so the next one cannot cancel it", () => {
+  // "almonds, milk chocolate" must keep the almonds.
+  const hits = findProteinSources("Almonds, milk chocolate (sugar, cocoa butter).");
+  assert.deepEqual(hits.map((h) => h.source.key), ["almond"]);
+});
+
+test("milk and yogurt spellings map to milk protein, plant milks do not", () => {
+  for (const label of [
+    "Cultured pasteurized nonfat milk, live cultures.",
+    "Filtered lowfat grade A milk, natural flavors.",
+    "Ultra-filtered nonfat milk, water, skim milk."
+  ]) {
+    assert.equal(findProteinSources(label)[0]?.source.key, "milk_iso", label);
+  }
+  assert.equal(findProteinSources("Coconut milk, guar gum, milk chocolate.").length, 0);
+});
+
+test("'contains less than 2% of' still introduces ingredients", () => {
+  const hits = findProteinSources("Sugar, contains less than 2% of: whey protein isolate, salt.");
+  assert.deepEqual(hits.map((h) => h.source.key), ["whey_iso"]);
 });

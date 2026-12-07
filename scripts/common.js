@@ -1,6 +1,6 @@
 // Shared helpers for the coverage and accuracy scripts. Node only.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { findProteinSources, normalize } from "../src/scoring/index.js";
+import { findProteinSources, normalize, stripAllergenStatements } from "../src/scoring/index.js";
 
 export const USER_AGENT = "ProteinQualityChecker-dev-scripts/0.1";
 
@@ -19,20 +19,15 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PROTEIN_WORD = /\b(protein|proteins|isolate|concentrate|casein|caseinate|whey|collagen|gelatin|albumen|egg|eggs|hydrolysate|peptides?|soy|soya|pea|seitan|gluten|quinoa|lentils?|chickpeas?|lupin|lupini|beans?|beef|chicken|turkey|pork|fish|cheese|milk)\b/;
 // Segments that match a protein word but are not protein sources.
 const NOT_PROTEIN = /\b(lecithin|oil|fiber|fibre|starch|sauce|flavou?r|polysaccharide|syrup|sugar|fat|butter|cream|powder of|vinegar|salt|juice|gum|extract|cultures?)\b/;
-// Allergen statements such as "Contains: milk, soy" or "May contain traces of
-// eggs" name allergens, not ingredients, so they are cut before parsing. The
-// lookahead keeps "contains less than 2% of:", which does list ingredients.
-const ALLERGEN_STATEMENT = /\b(may )?contains?\b(?!\s+(less|\d))[^.]*(\.|$)|\ballergens?\b[^.]*(\.|$)|\b(manufactured|made|processed) (in|on)\b[^.]*(\.|$)/gi;
 
 /**
  * Ingredient phrases that look like protein but that no source in sources.js
  * matched. These are the candidates to research and add.
  */
 export function unmatchedProteinPhrases(ingredients) {
-  // Split on the label's own separators before normalizing, because
-  // normalize() turns commas and brackets into spaces.
-  return ingredients
-    .replace(ALLERGEN_STATEMENT, ".")
+  // Drop allergen statements the same way the parser does, then split into
+  // single ingredients.
+  return stripAllergenStatements(ingredients)
     .split(/[,()[\]{};:.]| and /i)
     .map((s) => normalize(s).trim().replace(/^(contains )?(less than )?(\d+ )?(of )?/, "").trim())
     .filter((s) => s.length > 2 && s.length < 60)
