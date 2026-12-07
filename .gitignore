@@ -4,3 +4,6 @@ dist/
 .env.local
 .DS_Store
 *.log
+
+# Output of npm run coverage / npm run accuracy
+reports/

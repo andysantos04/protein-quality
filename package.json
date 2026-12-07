@@ -9,7 +9,9 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "test": "node --test test/*.test.js",
-    "test:watch": "node --test --watch test/*.test.js"
+    "test:watch": "node --test --watch test/*.test.js",
+    "coverage": "node scripts/coverage.js",
+    "accuracy": "node --env-file-if-exists=.env scripts/accuracy.js"
   },
   "devDependencies": {
     "@vitejs/plugin-basic-ssl": "^2.3.0",
