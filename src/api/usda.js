@@ -18,7 +18,11 @@ const PROTEIN_NUTRIENT = 1003;
 export async function lookupBarcode(barcode, apiKey, { signal } = {}) {
   if (!apiKey) return null;
 
-  const url = `${BASE}/foods/search?query=${encodeURIComponent(barcode)}` +
+  // USDA stores US products as 12-digit UPCs. Scanners and Open Food Facts
+  // often give the 13-digit EAN form with a leading zero, which USDA's search
+  // does not match, so search with the UPC form.
+  const upc = /^0\d{12}$/.test(barcode) ? barcode.slice(1) : barcode;
+  const url = `${BASE}/foods/search?query=${encodeURIComponent(upc)}` +
     `&dataType=Branded&pageSize=5&api_key=${encodeURIComponent(apiKey)}`;
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`USDA returned ${response.status}`);
