@@ -104,6 +104,28 @@ The pale arc on the score ring is the range across blend assumptions. Leucine,
 protein density and collagen padding are shown as separate rows, not folded
 into the number.
 
+## Checking coverage and accuracy
+
+Two scripts measure the app against real products. Both write a full CSV to
+`reports/`, which is git-ignored.
+
+```
+npm run coverage                 # most-scanned US protein products
+npm run coverage -- --relevance  # best text matches instead: the long tail
+npm run accuracy
+```
+
+`coverage` searches Open Food Facts, the database the app scans against, and
+reports how many products get a score, how many have no ingredient list, and
+which protein-looking ingredients the parser did not recognize.
+
+`accuracy` uses USDA branded foods, which record the label's protein %DV. A
+label's %DV is protein grams x PDCAAS / 50, so the manufacturer's own PDCAAS
+can be worked back out and compared with the app's estimate. It needs a free
+USDA key in `.env` as `USDA_API_KEY`. The shared `DEMO_KEY` it falls back on is
+often rate limited. A gap is not always the app's error: some labels skip the
+PDCAAS correction the FDA requires.
+
 ## Known limits
 
 - Amino acid profiles are representative literature values per source, not
