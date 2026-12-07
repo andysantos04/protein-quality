@@ -175,3 +175,19 @@ test("'contains less than 2% of' still introduces ingredients", () => {
   const hits = findProteinSources("Sugar, contains less than 2% of: whey protein isolate, salt.");
   assert.deepEqual(hits.map((h) => h.source.key), ["whey_iso"]);
 });
+
+test("protein share follows protein content, not just label order", () => {
+  // Cashew butter is listed first but is ~18% protein; collagen is ~86%.
+  const r = analyze({ ingredients: "Cashew butter, collagen protein, inulin, cocoa." });
+  const collagen = r.sources.find((s) => s.key === "collagen");
+  assert.ok(collagen.share > 0.6, `collagen share ${collagen.share.toFixed(2)} should dominate`);
+});
+
+test("bare 'whey' is low-protein sweet whey, 'whey protein' is not", async () => {
+  const { proteinContent } = await import("../src/scoring/content.js");
+  const whey = SOURCES.find((s) => s.key === "whey_conc");
+  assert.ok(proteinContent(whey, "whey") < 0.2);
+  assert.ok(proteinContent(whey, "whey protein concentrate") > 0.7);
+  const collagen = SOURCES.find((s) => s.key === "collagen");
+  assert.equal(proteinContent(collagen, "hydrolyzed collagen"), 0.86, "a source's own figure beats the generic hydrolyzed rule");
+});

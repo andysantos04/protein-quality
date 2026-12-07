@@ -1,13 +1,23 @@
 import { AA_ORDER, REFERENCE_PATTERN, DV_PROTEIN_G, CLAIM_GOOD_SOURCE,
          CLAIM_EXCELLENT_SOURCE, LEUCINE_THRESHOLD_G } from "./reference.js";
 import { findProteinSources, findSpikeAgents, findAddedAminoAcids } from "./parse.js";
+import { proteinContent } from "./content.js";
 
-// Label order gives descending weight but no amounts, so contribution is modelled
-// as geometric decay down the list. CENTRAL is the working estimate; the two
+// Label order gives descending weight but no amounts, so each ingredient's share
+// of the weight is modelled as geometric decay down the list, then multiplied
+// by how much protein that ingredient carries (content.js) to get its share of
+// the protein. CENTRAL is the working estimate; the two
 // others bracket it to produce an honest range rather than a false point value.
-const DECAY_CENTRAL = 0.55;
+//
+// The decay values were chosen against the PDCAAS implied by label %DV on
+// ~625 distinct USDA branded products (npm run accuracy), tuned on half and
+// checked on the other half. With protein-content weighting, 0.35 gave the
+// lowest error and fewest overestimates; the brackets were widened until the
+// label fell inside the range about two times in three. The differences
+// between nearby values are small, so treat these as reasonable, not exact.
+const DECAY_CENTRAL = 0.35;
 const DECAY_EVEN = 0.80;  // sources contribute more equally
-const DECAY_FIRST = 0.35; // first source dominates
+const DECAY_FIRST = 0.15; // first source dominates
 
 /** PDCAAS for one source on its own. */
 export function scoreSingleSource(source) {
@@ -37,7 +47,8 @@ export function scoreSingleSource(source) {
 export function scoreBlend(hits, decay = DECAY_CENTRAL) {
   if (!hits.length) throw new Error("scoreBlend needs at least one source");
 
-  const raw = hits.map((_, i) => Math.pow(decay, i));
+  // Weight share from label position, times protein content, gives protein share.
+  const raw = hits.map((hit, i) => Math.pow(decay, i) * proteinContent(hit.source, hit.alias));
   const total = raw.reduce((a, b) => a + b, 0);
   const weights = raw.map((w) => w / total);
 

@@ -47,7 +47,7 @@ function aliasPosition(haystack, alias) {
  * longer match is dropped, so "soy" inside "soy protein isolate" is not counted
  * twice.
  *
- * @returns {{source: object, position: number, matchLength: number}[]} in label order
+ * @returns {{source: object, alias: string, position: number, matchLength: number}[]} in label order
  */
 export function findProteinSources(ingredientText) {
   const text = normalize(stripAllergenStatements(ingredientText));
@@ -56,15 +56,17 @@ export function findProteinSources(ingredientText) {
   for (const source of SOURCES) {
     let bestPosition = -1;
     let bestLength = 0;
+    let bestAlias = null;
     for (const alias of source.aliases) {
       const position = aliasPosition(text, alias);
       if (position !== -1 && alias.length > bestLength) {
         bestPosition = position;
         bestLength = alias.length;
+        bestAlias = alias;
       }
     }
     if (bestPosition !== -1) {
-      hits.push({ source, position: bestPosition, matchLength: bestLength });
+      hits.push({ source, alias: bestAlias, position: bestPosition, matchLength: bestLength });
     }
   }
 
